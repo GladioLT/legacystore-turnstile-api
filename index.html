@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LegacyStore Turnstile Solver API — OpenAPI</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b0d12; --panel:#141821; --text:#f4f6f7; --muted:#9aa4b2; --accent:#c9f24d; --line:#29303c; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    main { max-width: 860px; margin: 0 auto; padding: 48px 20px 64px; }
+    header { display:flex; gap:18px; align-items:center; margin-bottom: 28px; }
+    header img { width:72px; height:72px; border-radius:16px; }
+    h1 { margin:0 0 6px; font-size: clamp(26px, 4vw, 38px); line-height:1.15; }
+    p { margin:0 0 14px; color:var(--muted); }
+    a { color: var(--accent); }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px 22px; margin:18px 0; }
+    h2 { margin:0 0 10px; font-size:18px; }
+    ul { margin:0; padding-left:20px; }
+    li { margin:6px 0; }
+    code { background:#0f131a; border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:14px; }
+    pre { background:#0f131a; border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font-size:13px; line-height:1.5; }
+    .muted { color:var(--muted); font-size:14px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="assets/logo.svg" alt="LegacyStore Turnstile Solver logo">
+    <div>
+      <h1>LegacyStore Turnstile Solver API</h1>
+      <p>OpenAPI 3.0.3 specification and integration examples.</p>
+    </div>
+  </header>
+
+  <div class="card">
+    <h2>Specification</h2>
+    <ul>
+      <li><a href="openapi.yaml">openapi.yaml</a> — canonical spec (direct API, <code>X-API-Key</code>)</li>
+      <li><a href="openapi.json">openapi.json</a> — same spec as JSON</li>
+      <li><a href="openapi.gateway.yaml">openapi.gateway.yaml</a> — gateway variant for RapidAPI / API.market</li>
+      <li><a href="openapi.gateway.json">openapi.gateway.json</a> — gateway variant as JSON</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Endpoints</h2>
+    <ul>
+      <li><code>POST https://legacystore.store/api/turnstile/v1/solve</code> — solve a Turnstile challenge and return the token</li>
+      <li><code>GET https://legacystore.store/api/turnstile/v1/me</code> — key status, token balance and last usage</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Quick start</h2>
+    <pre>curl -X POST https://legacystore.store/api/turnstile/v1/solve \
+  -H "X-API-Key: nxt_..." \
+  -H "Content-Type: application/json" \
+  -d '{"sitekey":"1x00000000000000000000AA","url":"https://example.com/signup","action":"register"}'</pre>
+    <p class="muted">Typical solve time 15–27 s; allow up to 130 s for the response. One token per successful solve, errors are free.</p>
+  </div>
+
+  <div class="card">
+    <h2>Examples &amp; assets</h2>
+    <ul>
+      <li><a href="examples/curl.sh">examples/curl.sh</a></li>
+      <li><a href="examples/python.py">examples/python.py</a></li>
+      <li><a href="examples/node.mjs">examples/node.mjs</a></li>
+      <li><a href="assets/logo.svg">Logo SVG</a> · <a href="assets/logo-512.png">PNG 512</a></li>
+    </ul>
+  </div>
+
+  <p class="muted">Docs and playground: <a href="https://legacystore.store/turnstile">legacystore.store/turnstile</a> · Terms: <a href="https://legacystore.store/terms">legacystore.store/terms</a></p>
+</main>
+</body>
+</html>
