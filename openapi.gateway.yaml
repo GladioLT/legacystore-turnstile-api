@@ -1,0 +1,462 @@
+openapi: 3.0.3
+info:
+  title: LegacyStore Turnstile Solver API
+  version: 1.0.0
+  description: |
+    Cloudflare Turnstile solving API. Send a sitekey and the page URL, receive a
+    ready-to-use Turnstile token in a single synchronous POST request.
+
+    **Billing and limits**
+
+    - One successful solve costs one token from your balance.
+    - Failed solves are free: if validation fails, the solver errors or times out,
+      no token is deducted.
+    - Rate limit: 30 requests per minute per API key and caller IP address.
+    - Typical solve time is 15–27 seconds. The request is synchronous; allow up to
+      130 seconds for a response and set your HTTP client timeout accordingly.
+    - The solve timeout is fixed on the server. The current API accepts `sitekey`,
+      `url`, `action` and `cdata`; unknown fields such as `timeout_ms` are ignored.
+
+    **Authentication (marketplace gateway)**
+
+    When calling through a marketplace (RapidAPI or API.market), authenticate
+    with the key required by that marketplace. The marketplace gateway forwards
+    the request to the backend and adds the backend API key for you.
+
+    **Errors**
+
+    Error responses have `ok: false` and a human-readable `error` string. No token
+    is charged for any error response. A `429` response includes `retry_after`
+    (seconds) and a `Retry-After` header.
+  termsOfService: https://legacystore.store/terms
+  contact:
+    name: LegacyStore Support
+    url: https://legacystore.store/turnstile
+    email: support@legacystore.store
+  license:
+    name: Proprietary
+    url: https://legacystore.store/terms
+  x-logo:
+    url: https://legacystore.store/favicon.svg
+    altText: LegacyStore Turnstile Solver
+externalDocs:
+  description: API page, playground and integration examples
+  url: https://legacystore.store/turnstile
+servers:
+  - url: https://legacystore.store
+    description: Production
+# Gateway marketplaces (RapidAPI, API.market) authenticate the caller themselves
+# and inject the backend X-API-Key. No consumer-facing security scheme here.
+security: []
+tags:
+  - name: Turnstile
+    description: Solve Cloudflare Turnstile challenges and inspect your token balance.
+paths:
+  /api/turnstile/v1/solve:
+    post:
+      tags:
+        - Turnstile
+      summary: Solve a Cloudflare Turnstile challenge
+      description: |
+        Solves the Turnstile widget configured for `sitekey` on the page at `url`
+        and returns the token.
+
+        The call blocks until the token is ready or the solve fails. Typical solve
+        time is 15–27 seconds; allow up to 130 seconds for the HTTP response. One
+        token is reserved when the request is accepted and refunded automatically if
+        the solver returns an error or times out.
+
+        Request bodies are JSON. Only `sitekey` and `url` are required; `action`
+        and `cdata` are passed to the widget when provided. Unknown fields are
+        ignored; `timeout_ms` is server-controlled and is not a request parameter.
+      operationId: solveTurnstile
+      requestBody:
+        required: true
+        description: Turnstile widget parameters.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolveRequest'
+            examples:
+              minimal:
+                summary: Minimal request
+                value:
+                  sitekey: 1x00000000000000000000AA
+                  url: https://example.com/signup
+              withActionAndCdata:
+                summary: Request with action and cdata
+                value:
+                  sitekey: 1x00000000000000000000AA
+                  url: https://example.com/signup
+                  action: register
+                  cdata: session-12345
+      responses:
+        '200':
+          description: Token solved successfully. One token was deducted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolveResponse'
+              examples:
+                success:
+                  summary: Successful solve
+                  value:
+                    ok: true
+                    token: 0.e2F4...c91a
+                    sitekey: 1x00000000000000000000AA
+                    elapsed_ms: 21400
+                    remaining_tokens: 247
+        '400':
+          description: |
+            Invalid request body: missing or invalid `sitekey` / `url`, or
+            `action` > 64 characters, or `cdata` > 255 characters. No token charged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                badSitekey:
+                  summary: Invalid sitekey
+                  value:
+                    ok: false
+                    error: valid sitekey is required
+                badUrl:
+                  summary: Invalid or private URL
+                  value:
+                    ok: false
+                    error: valid http(s) url is required
+                actionTooLong:
+                  summary: Action too long
+                  value:
+                    ok: false
+                    error: action too long
+                cdataTooLong:
+                  summary: cdata too long
+                  value:
+                    ok: false
+                    error: cdata too long
+        '401':
+          description: Missing or invalid `X-API-Key` header. No token charged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingKey:
+                  summary: Missing header
+                  value:
+                    ok: false
+                    error: missing X-API-Key header
+                invalidKey:
+                  summary: Unknown key
+                  value:
+                    ok: false
+                    error: invalid api key
+        '402':
+          description: The API key has no tokens left. No token charged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                noTokens:
+                  value:
+                    ok: false
+                    error: no tokens left
+                    remaining_tokens: 0
+        '403':
+          description: The API key exists but is disabled. No token charged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                disabledKey:
+                  value:
+                    ok: false
+                    error: api key disabled
+        '429':
+          description: |
+            Rate limit exceeded (30 requests per minute per API key and caller IP).
+            Wait `retry_after` seconds (also sent in the `Retry-After` header) before
+            retrying. No token charged.
+          headers:
+            Retry-After:
+              description: Seconds to wait before the next request.
+              schema:
+                type: integer
+                minimum: 1
+              example: 42
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+              examples:
+                rateLimited:
+                  value:
+                    ok: false
+                    error: rate limit exceeded
+                    retry_after: 42
+        '502':
+          description: |
+            The solver failed, timed out or was temporarily saturated. The reserved
+            token is refunded, so no token is charged. Retry later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolverErrorResponse'
+              examples:
+                solverTimeout:
+                  summary: Solver timed out
+                  value:
+                    ok: false
+                    error: "solver unavailable: timeout"
+                    remaining_tokens: 247
+                poolSaturated:
+                  summary: Solver pool saturated
+                  value:
+                    ok: false
+                    error: solver pool saturated, retry shortly
+                    remaining_tokens: 247
+      x-rateLimit:
+        limit: 30
+        window: 1 minute
+        scope: API key + caller IP
+  /api/turnstile/v1/me:
+    get:
+      tags:
+        - Turnstile
+      summary: Get API key status and token balance
+      description: |
+        Returns the current token balance and status for the API key in `X-API-Key`.
+        A disabled key still returns `200` with `status: "disabled"`; only a missing
+        or unknown key returns `401`.
+      operationId: getMe
+      responses:
+        '200':
+          description: API key details and token balance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+              examples:
+                activeKey:
+                  summary: Active key
+                  value:
+                    ok: true
+                    id: tsk_0123456789abcdef
+                    name: Starter
+                    tokens: 1000
+                    used: 253
+                    remaining: 747
+                    status: active
+                    lastUsedAt: '2026-12-31T19:00:00.000Z'
+                disabledKey:
+                  summary: Disabled key
+                  value:
+                    ok: true
+                    id: tsk_0123456789abcdef
+                    name: Starter
+                    tokens: 1000
+                    used: 253
+                    remaining: 747
+                    status: disabled
+                    lastUsedAt: '2026-12-31T19:00:00.000Z'
+        '401':
+          description: Missing or invalid `X-API-Key` header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingKey:
+                  value:
+                    ok: false
+                    error: missing X-API-Key header
+                invalidKey:
+                  value:
+                    ok: false
+                    error: invalid api key
+components:
+  schemas:
+    SolveRequest:
+      type: object
+      description: |
+        Turnstile widget parameters. Unknown fields are ignored.
+      required:
+        - sitekey
+        - url
+      properties:
+        sitekey:
+          type: string
+          minLength: 8
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_-]{8,64}$'
+          description: |
+            Turnstile sitekey of the target widget. Production sitekeys usually
+            start with `0x4AAAAAA`. Cloudflare test sitekey
+            `1x00000000000000000000AA` always passes and is useful for trying the API.
+          example: 1x00000000000000000000AA
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Public http(s) URL of the page that renders the Turnstile widget.
+            `localhost`, `.local`, `.internal`, private, loopback and link-local IP
+            addresses, and URLs containing credentials are rejected.
+          example: https://example.com/signup
+        action:
+          type: string
+          maxLength: 64
+          description: Optional Turnstile `action` value to pass to the widget.
+          example: register
+        cdata:
+          type: string
+          maxLength: 255
+          description: Optional Turnstile `cdata` (customer data) value.
+          example: session-12345
+    SolveResponse:
+      type: object
+      required:
+        - ok
+        - token
+        - sitekey
+        - remaining_tokens
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        token:
+          type: string
+          description: |
+            Turnstile response token returned by the solver. Pass it to the target
+            site as the `cf-turnstile-response` value. Tokens are single-use and
+            expire quickly; submit it immediately.
+          example: 0.e2F4...c91a
+        sitekey:
+          type: string
+          description: Sitekey echoed from the request.
+          example: 1x00000000000000000000AA
+        elapsed_ms:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Solver-reported solve time in milliseconds, when available.
+          example: 21400
+        remaining_tokens:
+          type: integer
+          minimum: 0
+          description: Tokens left on the API key after this successful solve.
+          example: 247
+    MeResponse:
+      type: object
+      required:
+        - ok
+        - id
+        - name
+        - tokens
+        - used
+        - remaining
+        - status
+        - lastUsedAt
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          description: Internal key identifier.
+          example: tsk_0123456789abcdef
+        name:
+          type: string
+          description: Label assigned to the key.
+          example: Starter
+        tokens:
+          type: integer
+          minimum: 0
+          description: Total tokens credited to the key.
+          example: 1000
+        used:
+          type: integer
+          minimum: 0
+          description: Tokens consumed by successful solves.
+          example: 253
+        remaining:
+          type: integer
+          minimum: 0
+          description: Tokens available for future solves (`tokens - used`).
+          example: 747
+        status:
+          type: string
+          enum:
+            - active
+            - disabled
+          description: Key status. A disabled key can be re-enabled via support.
+          example: active
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the last solve request made with this key, or null.
+          example: '2026-12-31T19:00:00.000Z'
+    ErrorResponse:
+      type: object
+      required:
+        - ok
+        - error
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - false
+        error:
+          type: string
+          description: Human-readable error message.
+          example: invalid api key
+        remaining_tokens:
+          type: integer
+          minimum: 0
+          description: Present on some errors (for example `402`), when a token balance applies.
+          example: 0
+    RateLimitError:
+      type: object
+      required:
+        - ok
+        - error
+        - retry_after
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - false
+        error:
+          type: string
+          example: rate limit exceeded
+        retry_after:
+          type: integer
+          minimum: 1
+          description: Seconds until the rate limit window resets.
+          example: 42
+    SolverErrorResponse:
+      type: object
+      required:
+        - ok
+        - error
+        - remaining_tokens
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - false
+        error:
+          type: string
+          description: Solver failure reason. The reserved token is refunded.
+          example: "solver unavailable: timeout"
+        remaining_tokens:
+          type: integer
+          minimum: 0
+          description: Balance after the automatic refund.
+          example: 247
