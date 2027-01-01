@@ -46,9 +46,17 @@
   <div class="card">
     <h2>Endpoints</h2>
     <ul>
-      <li><code>POST https://legacystore.store/api/turnstile/v1/solve</code> — solve a Turnstile challenge and return the token</li>
+      <li><code>POST https://legacystore.store/api/turnstile/v1/solve</code> — solve a Turnstile challenge synchronously and return the token</li>
+      <li><code>POST https://legacystore.store/api/turnstile/v1/createTask</code> — create an async task (flat or CapSolver-compatible body), returns <code>taskId</code></li>
+      <li><code>POST / GET https://legacystore.store/api/turnstile/v1/getTaskResult</code> — poll the task: <code>processing</code> or <code>ready</code> with <code>solution.token</code></li>
       <li><code>GET https://legacystore.store/api/turnstile/v1/me</code> — key status, token balance and last usage</li>
     </ul>
+    <p class="muted">CORS enabled on all four routes (<code>Access-Control-Allow-Origin: *</code>, <code>OPTIONS</code> preflight).</p>
+  </div>
+
+  <div class="card">
+    <h2>Pricing</h2>
+    <p><strong>$0.0004 per token = $0.40 per 1,000 successful solves.</strong> Sold per token (1–1,000,000), no packages or volume discounts; rounded up to the nearest cent (1 token → $0.01, 100 → $0.04, 257 → $0.11, 1,000 → $0.40). 100 free trial tokens once per account; failed solves are free.</p>
   </div>
 
   <div class="card">
@@ -57,7 +65,7 @@
   -H "X-API-Key: nxt_..." \
   -H "Content-Type: application/json" \
   -d '{"sitekey":"1x00000000000000000000AA","url":"https://example.com/signup","action":"register"}'</pre>
-    <p class="muted">Typical solve time 15–27 s; allow up to 130 s for the response. One token per successful solve, errors are free.</p>
+    <p class="muted">Typical solve time 15–27 s; sync <code>/solve</code> allows up to 130 s, or use async <code>createTask</code>/<code>getTaskResult</code>. One token per successful solve, errors are free.</p>
   </div>
 
   <div class="card">
