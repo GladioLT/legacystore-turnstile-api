@@ -8,7 +8,10 @@ info:
 
     **Billing and limits**
 
-    - One successful solve costs one token from your balance.
+    - Price: $0.0004 per token ($0.40 per 1,000 successful solves), no packages or volume discounts; 100 free trial tokens once per account.
+    - One successful solve costs one token from your balance (sync `/solve`; async `createTask` reserves a token and charges only when the result is ready, refunding on solver error or task expiry).
+    - Async API (CapSolver-compatible): `POST /createTask` returns `taskId` immediately; `POST` or `GET /getTaskResult` returns `status: processing` or `ready` with `solution.token`. Result TTL 10 minutes; limits: 10 pending tasks per key, 50 total; shared rate limit 30/min for `solve`/`createTask`, 600/min for polling.
+    - CORS: `solve`, `me`, `createTask` and `getTaskResult` return `Access-Control-Allow-Origin: *` and support `OPTIONS` preflight with headers `X-API-Key, Content-Type`.
     - Failed solves are free: if validation fails, the solver errors or times out,
       no token is deducted.
     - Rate limit: 30 requests per minute per API key and caller IP address.
@@ -25,7 +28,9 @@ info:
 
     **Errors**
 
-    Error responses have `ok: false` and a human-readable `error` string. No token
+    Synchronous error responses have `ok: false` and a human-readable `error` string.
+    Async responses use `{errorId: 1, errorCode, errorDescription}` (HTTP 200 for
+    logical errors; 429/503 for queue limits). No token
     is charged for any error response. A `429` response includes `retry_after`
     (seconds) and a `Retry-After` header.
   termsOfService: https://legacystore.store/terms
@@ -277,6 +282,165 @@ paths:
                   value:
                     ok: false
                     error: invalid api key
+  /api/turnstile/v1/createTask:
+    post:
+      tags:
+        - Turnstile
+      summary: Create an asynchronous Turnstile solve task
+      description: |
+        CapSolver-compatible asynchronous task creation. Accepts a flat body
+        {sitekey, url, action?, cdata?} (aliases websiteKey, websiteURL) or a
+        CapSolver-style body {clientKey?, task: {type: "TurnstileTaskProxyless",
+        websiteURL, websiteKey, action?, cdata?}}. Returns a taskId immediately;
+        poll getTaskResult for the token. One token is reserved per task and
+        charged only on success (refunded on error or expiry). Rate limit is
+        30 requests/min per key + IP shared with /solve; at most 10 pending tasks
+        per key (HTTP 429 ERROR_QUEUE_LIMIT) and 50 total (HTTP 503 ERROR_QUEUE_FULL).
+      operationId: createTurnstileTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+            examples:
+              flat:
+                summary: Flat request
+                value:
+                  sitekey: 1x00000000000000000000AA
+                  url: https://example.com/signup
+                  action: register
+              capsolver:
+                summary: CapSolver-compatible request
+                value:
+                  clientKey: nxt_...
+                  task:
+                    type: TurnstileTaskProxyless
+                    websiteURL: https://example.com/signup
+                    websiteKey: 1x00000000000000000000AA
+                    action: login
+      responses:
+        '200':
+          description: Task accepted (errorId 0) or logical error (errorId 1).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CreateTaskResponse'
+                  - $ref: '#/components/schemas/AsyncErrorResponse'
+              examples:
+                accepted:
+                  value:
+                    errorId: 0
+                    taskId: c5c38d9b-46e9-473d-82db-3578a7244ef9
+                noTokens:
+                  value:
+                    errorId: 1
+                    errorCode: ERROR_ZERO_BALANCE
+                    errorDescription: no tokens left
+        '401':
+          description: Missing or invalid key (also returned with errorId 1 when supplied via clientKey).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncErrorResponse'
+        '429':
+          description: Rate limit or per-key queue limit (ERROR_RATE_LIMIT / ERROR_QUEUE_LIMIT).
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncErrorResponse'
+        '503':
+          description: Global async queue full (ERROR_QUEUE_FULL).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncErrorResponse'
+  /api/turnstile/v1/getTaskResult:
+    post:
+      tags:
+        - Turnstile
+      summary: Poll an asynchronous Turnstile task
+      description: |
+        Returns {errorId: 0, status: "processing"} while the task is pending,
+        {errorId: 0, status: "ready", solution: {token, ...}} when the token is ready
+        (polling again returns the same token without charging again), or a logical
+        error (ERROR_TASK_NOT_FOUND, ERROR_TASK_EXPIRED, ERROR_CAPTCHA_UNSOLVABLE).
+        Completed tasks stay available for 10 minutes; expired tasks are eventually
+        removed. taskId may be sent in the JSON body or query string; the key via
+        X-API-Key or clientKey. Polling limit: 600 requests/min per key + IP.
+      operationId: getTurnstileTaskResult
+      parameters:
+        - name: taskId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Task ID returned by createTask (may also be in the JSON body).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetTaskResultRequest'
+      responses:
+        '200':
+          description: Task status or logical error (errorId 1).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TaskResultResponse'
+                  - $ref: '#/components/schemas/AsyncErrorResponse'
+              examples:
+                processing:
+                  value:
+                    errorId: 0
+                    status: processing
+                ready:
+                  value:
+                    errorId: 0
+                    status: ready
+                    solution:
+                      token: 0.e2F4...c91a
+                expired:
+                  value:
+                    errorId: 1
+                    errorCode: ERROR_TASK_EXPIRED
+                    errorDescription: task expired
+    get:
+      tags:
+        - Turnstile
+      summary: Poll an asynchronous Turnstile task (query parameters)
+      description: Same as POST with taskId passed in the query string.
+      operationId: getTurnstileTaskResultQuery
+      parameters:
+        - name: taskId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: clientKey
+          in: query
+          required: false
+          schema:
+            type: string
+          description: API key alternative to the X-API-Key header.
+      responses:
+        '200':
+          description: Task status or logical error (errorId 1).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TaskResultResponse'
+                  - $ref: '#/components/schemas/AsyncErrorResponse'
 components:
   schemas:
     SolveRequest:
@@ -460,3 +624,104 @@ components:
           minimum: 0
           description: Balance after the automatic refund.
           example: 247
+    CreateTaskRequest:
+      type: object
+      description: Flat Turnstile parameters or CapSolver-style task.
+      properties:
+        sitekey:
+          type: string
+        url:
+          type: string
+        action:
+          type: string
+        cdata:
+          type: string
+        websiteKey:
+          type: string
+        websiteURL:
+          type: string
+        clientKey:
+          type: string
+        task:
+          type: object
+          properties:
+            type:
+              type: string
+              example: TurnstileTaskProxyless
+            websiteURL:
+              type: string
+            websiteKey:
+              type: string
+            action:
+              type: string
+            cdata:
+              type: string
+    CreateTaskResponse:
+      type: object
+      required:
+        - errorId
+        - taskId
+      properties:
+        errorId:
+          type: integer
+          enum:
+            - 0
+        taskId:
+          type: string
+          format: uuid
+    GetTaskResultRequest:
+      type: object
+      properties:
+        taskId:
+          type: string
+        clientKey:
+          type: string
+    TaskResultResponse:
+      type: object
+      required:
+        - errorId
+        - status
+      properties:
+        errorId:
+          type: integer
+          enum:
+            - 0
+        status:
+          type: string
+          enum:
+            - processing
+            - ready
+        solution:
+          type: object
+          properties:
+            token:
+              type: string
+            userAgent:
+              type: string
+    AsyncErrorResponse:
+      type: object
+      required:
+        - errorId
+        - errorCode
+        - errorDescription
+      properties:
+        errorId:
+          type: integer
+          enum:
+            - 1
+        errorCode:
+          type: string
+          enum:
+            - ERROR_KEY_DOES_NOT_EXIST
+            - ERROR_KEY_DISABLED
+            - ERROR_BAD_PARAMS
+            - ERROR_TASK_TYPE
+            - ERROR_ZERO_BALANCE
+            - ERROR_TASK_NOT_FOUND
+            - ERROR_TASK_EXPIRED
+            - ERROR_CAPTCHA_UNSOLVABLE
+            - ERROR_RATE_LIMIT
+            - ERROR_QUEUE_LIMIT
+            - ERROR_QUEUE_FULL
+        errorDescription:
+          type: string
