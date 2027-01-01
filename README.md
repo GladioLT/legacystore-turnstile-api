@@ -2,11 +2,13 @@
 
 OpenAPI 3.0.3 specification and integration examples for the **LegacyStore
 Turnstile Solver API**: solve Cloudflare Turnstile in a real browser and get a
-ready-to-use token from one HTTPS POST.
+ready-to-use token. Supports synchronous `POST /solve` and CapSolver-compatible
+asynchronous `createTask` / `getTaskResult`.
 
 - API page, docs and playground: https://legacystore.store/turnstile
 - Base URL: `https://legacystore.store`
-- Authentication: `X-API-Key: nxt_...` header
+- Authentication: `X-API-Key: nxt_...` header (or `clientKey` in body/query for async endpoints)
+- CORS: `Access-Control-Allow-Origin: *` on all four public routes; `OPTIONS` preflight supported
 - Support: support@legacystore.store
 
 ## Files
@@ -34,6 +36,8 @@ Public URLs:
 | --- | --- | --- |
 | `POST` | `/api/turnstile/v1/solve` | Solve a Turnstile challenge and return the token (synchronous). |
 | `GET` | `/api/turnstile/v1/me` | API key status, token balance and last usage time. |
+| `POST` | `/api/turnstile/v1/createTask` | Create an async task (flat body or CapSolver-style `task`); returns `{errorId: 0, taskId}` immediately. |
+| `POST` / `GET` | `/api/turnstile/v1/getTaskResult` | Poll a task: `processing`, `ready` with `solution.token`, or a logical error. |
 
 ### Request body (`POST /api/turnstile/v1/solve`)
 
@@ -45,7 +49,39 @@ Public URLs:
 | `cdata` | string | no | Optional Turnstile `cdata`, ≤255 chars. |
 
 `timeout_ms` is not a request field in the current API (server-controlled; allow
-up to 130 s for a response). Unknown fields are ignored.
+up to 130 s for a sync response). Unknown fields are ignored.
+
+### Async API (CapSolver-compatible)
+
+`POST /api/turnstile/v1/createTask` accepts either a flat body
+(`sitekey`, `url`, optional `action`/`cdata`) or a CapSolver-style body:
+
+```json
+{
+  "clientKey": "nxt_...",
+  "task": {
+    "type": "TurnstileTaskProxyless",
+    "websiteURL": "https://example.com/signup",
+    "websiteKey": "1x00000000000000000000AA",
+    "action": "login"
+  }
+}
+```
+
+Response: `{"errorId":0,"taskId":"<uuid>"}`. Poll `getTaskResult` with the
+`taskId` in the JSON body or query string, and the key in `X-API-Key` or
+`clientKey`:
+
+- while solving: `{"errorId":0,"status":"processing"}`
+- ready: `{"errorId":0,"status":"ready","solution":{"token":"0.e2F4...c91a"}}`
+- logical errors: `{"errorId":1,"errorCode":"...","errorDescription":"..."}`
+
+One token is reserved on `createTask` and charged only when the solve succeeds
+(refunded on solver error or task expiry). Repeated polling returns the same token
+without charging again. Result TTL is 10 minutes; queue limits are 10 pending
+tasks per key (HTTP 429 `ERROR_QUEUE_LIMIT`) and 50 total (HTTP 503
+`ERROR_QUEUE_FULL`); the 30/min rate limit is shared with sync `/solve`, polling
+is limited to 600/min.
 
 ## Quick start
 
@@ -70,12 +106,14 @@ Submit `token` immediately as the `cf-turnstile-response` value on the target pa
 
 ## Billing and limits
 
+- Price: **$0.0004 per token = $0.40 per 1,000 successful solves**, sold per token
+  (integer 1…1,000,000), no packages and no volume discounts. Amounts are rounded
+  up to the nearest cent (1 token → $0.01, 100 → $0.04, 257 → $0.11, 1,000 → $0.40).
+- Free trial: 100 tokens once per account.
 - One token per successful solve (HTTP 200, `ok: true`); errors and timeouts are free.
-- 30 requests per minute per API key and caller IP.
-- Typical solve time 15–27 seconds; synchronous response, wait up to 130 seconds.
-- Plans: 100 free trial tokens; Starter $1.40 / 1,000; Volume 10k $13.00
-  ($1.30 / 1,000); Volume 50k $60.00 ($1.20 / 1,000); Volume 100k $110.00
-  ($1.10 / 1,000). Prices in USD; one token = one successful solve.
+- Rate limit: 30 requests per minute per API key and caller IP (shared by `/solve` and `createTask`).
+- Typical solve time: 15–27 seconds. Sync `/solve` blocks for the result (allow up to 130 s); async `createTask` + `getTaskResult` avoids long-held connections.
+- CORS: all four public API routes send `Access-Control-Allow-Origin: *` and answer `OPTIONS` preflight.
 
 ## Errors
 
@@ -87,6 +125,13 @@ Submit `token` immediately as the `cf-turnstile-response` value on the target pa
 | `403` | `error` | API key disabled. |
 | `429` | `error`, `retry_after` + `Retry-After` header | Rate limit exceeded. |
 | `502` | `error`, `remaining_tokens` | Solver failure/timeout; reserved token refunded. |
+
+Async endpoints return logical errors as HTTP 200 with `errorId: 1`, `errorCode`
+and `errorDescription` (`ERROR_KEY_DOES_NOT_EXIST`, `ERROR_KEY_DISABLED`,
+`ERROR_BAD_PARAMS`, `ERROR_TASK_TYPE`, `ERROR_ZERO_BALANCE`,
+`ERROR_TASK_NOT_FOUND`, `ERROR_TASK_EXPIRED`, `ERROR_CAPTCHA_UNSOLVABLE`),
+and queue/rate limits as HTTP 429 (`ERROR_RATE_LIMIT`, `ERROR_QUEUE_LIMIT`) or
+HTTP 503 (`ERROR_QUEUE_FULL`).
 
 ## Examples
 
