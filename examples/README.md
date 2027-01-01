@@ -1,9 +1,12 @@
 # Examples
 
-All examples call the same two endpoints:
+All examples call the same endpoints:
 
-- `POST /api/turnstile/v1/solve` — returns a Turnstile token for a sitekey and page URL.
+- `POST /api/turnstile/v1/solve` — returns a Turnstile token for a sitekey and page URL (sync).
 - `GET /api/turnstile/v1/me` — returns the key status, balance and last usage time.
+- `POST /api/turnstile/v1/createTask` + `POST/GET /api/turnstile/v1/getTaskResult` — CapSolver-compatible async flow.
+
+Pricing: $0.0004/token ($0.40 per 1,000 successful solves), sold per token; 100 free trial tokens once per account.
 
 Set `TURNSTILE_API_KEY` to your key (`nxt_...`). Optionally override
 `TURNSTILE_BASE_URL` (default `https://legacystore.store`), `TURNSTILE_SITEKEY`
